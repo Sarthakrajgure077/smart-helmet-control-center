@@ -224,10 +224,17 @@
           <div class="ctrl-head">
             <h3>Send a message to the helmet</h3>
           </div>
-          <p class="card-note">Type up to 16 characters per line or pick a quick message. It appears on the helmet LCD for 15 seconds, then live readings return.</p>
+          <p class="card-note">Type up to 16 characters per line or pick a quick message. It appears on the helmet LCD for 15 seconds, then live readings return. Choose <b>All helmets</b> to broadcast the same message to every helmet at once.</p>
           <div class="lcd-form">
             <div class="field"><label for="lcdMsg1">Line 1 (16 chars)</label><input id="lcdMsg1" type="text" maxlength="16" placeholder="RETURN TO BASE" autocomplete="off" spellcheck="false"></div>
             <div class="field"><label for="lcdMsg2">Line 2 (16 chars)</label><input id="lcdMsg2" type="text" maxlength="16" placeholder="in 10 minutes" autocomplete="off" spellcheck="false"></div>
+            <div class="scope-row">
+              <span class="scope-label" id="scopeLcdLabel">Send to</span>
+              <div class="scope-tabs" role="radiogroup" aria-labelledby="scopeLcdLabel">
+                <label class="scope-tab"><input type="radio" name="scopeLcd" value="single" checked><span data-scope-single>HELMET-01 only</span></label>
+                <label class="scope-tab"><input type="radio" name="scopeLcd" value="all"><span data-scope-all>All helmets</span></label>
+              </div>
+            </div>
             <div class="cmd-row"><button class="btn primary" id="lcdSendBtn" type="button">Send to LCD</button></div>
           </div>
           <p class="cmd-note" id="lcdNote">Shows on the helmet's 16×2 LCD for 15 seconds, then the live readings return.</p>
@@ -398,7 +405,14 @@
             <h3>ESP32 command panel</h3>
             <span class="chip" id="cmdTarget">HELMET-01</span>
           </div>
-          <p class="card-note">Remote commands for the active helmet. In simulator mode they act on the built-in model; with a WebSocket source connected, each command is also sent to the ESP32 as a JSON frame.</p>
+          <p class="card-note">Remote commands for the selected target. Use the <b>Apply to</b> choice below to send the same action to one helmet or to every helmet at the same time. In simulator mode commands act on the built-in model; with a WebSocket source connected, each command is also sent to the ESP32 as a JSON frame (one frame per helmet).</p>
+          <div class="scope-row cmd-scope">
+            <span class="scope-label" id="scopeCmdLabel">Apply to</span>
+            <div class="scope-tabs" role="radiogroup" aria-labelledby="scopeCmdLabel">
+              <label class="scope-tab"><input type="radio" name="scopeCmd" value="single" checked><span data-scope-single>HELMET-01 only</span></label>
+              <label class="scope-tab"><input type="radio" name="scopeCmd" value="all"><span data-scope-all>All helmets</span></label>
+            </div>
+          </div>
           <div class="cmd-grid">
             <div class="cmd-block">
               <div class="cmd-row">

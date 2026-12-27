@@ -126,6 +126,7 @@
     autoAlarm: true,
     lastRelay: null,
     lastLcd: null,
+    scope: 'single',
     dispatches: {},
     logFilter: { sev: 'all', helmet: 'all', ack: 'all', q: '' },
     live: { mode: 'sim', cfg: null, token: 0, timer: null, ws: null, mqtt: null, pingTimer: null, lastPacket: 0, lastError: '' }
@@ -814,14 +815,23 @@
     if (so.dataset.tone !== soTone) so.dataset.tone = soTone;
 
     /* --- command panel state --- */
-    $('cmdTarget').textContent = h.id;
-    $('ackBtn').disabled = !(ev.overall !== 'ok' && !h.acked);
-    $('sosResetBtn').disabled = !h.sos;
+    updateScopeUI();
+    const scopeAll = app.scope === 'all';
+    const targets = scopeAll ? helmets : [h];
+    const anyUnacked = targets.some(x => { const e = evaluate(x); return e.overall !== 'ok' && !x.acked; });
+    const anySos = targets.some(x => x.sos);
+    $('ackBtn').disabled = !anyUnacked;
+    $('sosResetBtn').disabled = !anySos;
+    const otherAlarms = scopeAll ? targets.filter(x => { const e = evaluate(x); return e.overall !== 'ok' && !x.acked; }).length : 0;
     const ackNote = silenced
       ? 'Alarm acknowledged — buzzer and LED strobe silenced. They re-arm automatically if a new alarm starts.'
-      : ev.overall === 'ok'
-        ? 'No active alarm — buzzer and LED strobe are silent.'
-        : 'Alarm active — acknowledge to silence the buzzer and LED strobe on ' + h.id + '.';
+      : scopeAll && otherAlarms > 0
+        ? otherAlarms + ' helmet' + (otherAlarms === 1 ? ' has' : 's have') + ' an unacknowledged alarm — acknowledge to silence every one of them at once.'
+        : ev.overall === 'ok'
+          ? 'No active alarm — buzzer and LED strobe are silent.'
+          : (scopeAll
+              ? 'Alarm active — acknowledge to silence the buzzer and LED strobe on every helmet with an active alarm.'
+              : 'Alarm active — acknowledge to silence the buzzer and LED strobe on ' + h.id + '.');
     if ($('ackNote')._v !== ackNote) { $('ackNote').textContent = ackNote; $('ackNote')._v = ackNote; }
     const wsOpen = app.live.ws && app.live.ws.readyState === 1;
     const cmdLink = 'Command link: ' + (wsOpen ? 'WebSocket ' + ((app.live.cfg && app.live.cfg.url) || '') : 'simulator') +
@@ -847,9 +857,10 @@
     const refreshNote = 'Current: every ' + app.refreshS + ' s — drives the simulator tick and live poll interval.';
     if ($('refreshNote')._v !== refreshNote) { $('refreshNote').textContent = refreshNote; $('refreshNote')._v = refreshNote; }
     const lcdActive = h.lcdMsg && now() < h.lcdMsg.until;
+    const lcdScopePrefix = app.scope === 'all' ? 'Target: ALL ' + helmets.length + ' helmets — ' : '';
     const lcdNote = lcdActive
-      ? 'LCD message active — showing for ' + Math.max(1, Math.ceil((h.lcdMsg.until - now()) / 1000)) + ' more s, then live readings return.'
-      : 'Shows on the helmet\'s 16×2 LCD mirror for 15 seconds, then the live readings return.';
+      ? lcdScopePrefix + 'LCD message active — showing for ' + Math.max(1, Math.ceil((h.lcdMsg.until - now()) / 1000)) + ' more s, then live readings return.'
+      : lcdScopePrefix + 'Shows on the helmet\'s 16×2 LCD mirror for 15 seconds, then the live readings return.';
     if ($('lcdNote')._v !== lcdNote) { $('lcdNote').textContent = lcdNote; $('lcdNote')._v = lcdNote; }
 
     /* --- helmet screen section (big LCD) --- */
@@ -883,8 +894,10 @@
     if ($('screenMeta')._v !== screenMeta) { $('screenMeta').textContent = screenMeta; $('screenMeta')._v = screenMeta; }
     const lastL = app.lastLcd;
     let lastLcdNote;
-    if (lastL && lastL.helmet === h.id) {
-      lastLcdNote = 'Last sent ' + timeStr(new Date(lastL.at)) + ': "' + lastL.line1 + (lastL.line2 ? ' / ' + lastL.line2 : '') + '"' + (lcdActive ? ' — visible on the helmet screen now' : '');
+    if (lastL && (lastL.helmet === h.id || (lastL.helmets && lastL.helmets.indexOf(h.id) >= 0))) {
+      lastLcdNote = 'Last sent ' + timeStr(new Date(lastL.at)) + ': "' + lastL.line1 + (lastL.line2 ? ' / ' + lastL.line2 : '') + '"' +
+        (lastL.helmets && lastL.helmets.length > 1 ? ' — broadcast to all ' + lastL.helmets.length + ' helmets' : '') +
+        (lcdActive ? ' — visible on the helmet screen now' : '');
     } else {
       lastLcdNote = 'No message sent yet for ' + h.id + '.';
     }
@@ -1047,8 +1060,7 @@
       b.setAttribute('aria-pressed', b.dataset.scenario === sc ? 'true' : 'false');
     });
   }
-  function setScenario(key) {
-    const h = active();
+  function applyScenario(h, key) {
     const s = SCEN[key];
     if (!s) return;
     if (!h.prevAlarmMap) h.prevAlarmMap = {};
@@ -1067,12 +1079,35 @@
     h.rssi = s.rssi;
     if (key === 'lost') h.lastKnown = { lat: h.lat, lng: h.lng, x: h.x, y: h.y, at: now() };
     checkAlarmTransitions(h);
-    logEvent(h, 'info', 'Scenario set: ' + SCEN_LABELS[key]);
+    logEvent(h, 'info', 'Scenario set: ' + SCEN_LABELS[key] + (app.scope === 'all' ? ' (all helmets)' : ''));
+  }
+  function setScenario(key) {
+    if (!SCEN[key]) return;
+    const targets = scopeTargets();
+    for (const h of targets) applyScenario(h, key);
     updateScenarioButtons();
     render();
+    if (targets.length > 1) toast('Scenario "' + SCEN_LABELS[key] + '" applied to all ' + targets.length + ' helmets');
   }
 
   /* ---------- ESP32 command panel ---------- */
+  // Scope: 'single' = only the active helmet, 'all' = every helmet at once.
+  function scopeTargets() {
+    return app.scope === 'all' ? helmets.slice() : [active()];
+  }
+  function updateScopeUI() {
+    const h = active();
+    for (const name of ['scopeLcd', 'scopeCmd']) {
+      document.querySelectorAll('input[name="' + name + '"]').forEach(r => { r.checked = (r.value === app.scope); });
+    }
+    document.querySelectorAll('[data-scope-single]').forEach(el => { el.textContent = h.id + ' only'; });
+    document.querySelectorAll('[data-scope-all]').forEach(el => { el.textContent = 'All ' + helmets.length + ' helmets'; });
+    const chip = $('cmdTarget');
+    const txt = app.scope === 'all' ? 'ALL HELMETS' : h.id;
+    if (chip.textContent !== txt) chip.textContent = txt;
+    const cls = 'chip' + (app.scope === 'all' ? ' live' : '');
+    if (chip.className !== cls) chip.className = cls;
+  }
   function dispatchCommand(h, cmd, label) {
     const payload = Object.assign({ type: 'command', helmet: h.id, ts: new Date().toISOString() }, cmd);
     let transport = 'simulator';
@@ -1081,6 +1116,13 @@
     }
     app.lastCommand = { at: now(), label: label, transport: transport };
     return transport;
+  }
+  // Send one command frame per helmet in the current scope.
+  function dispatchScope(cmd, label) {
+    const targets = scopeTargets();
+    let transport = 'simulator';
+    for (const h of targets) transport = dispatchCommand(h, cmd, label);
+    return { targets: targets, transport: transport };
   }
   function relayAlarm(h, alarms, ev) {
     if (!app.autoAlarm) return;
@@ -1100,39 +1142,51 @@
     logEvent(h, 'info', 'Center → helmet alarm cleared — buzzer + strobe off · ' + transport);
   }
   function acknowledgeAlarm() {
-    const h = active();
-    const ev = evaluate(h);
-    if (ev.overall === 'ok') { toast('No active alarm to acknowledge'); return; }
-    if (h.acked) { toast('Alarm already acknowledged'); return; }
-    h.acked = true;
+    const targets = scopeTargets().filter(x => { const e = evaluate(x); return e.overall !== 'ok' && !x.acked; });
+    if (!targets.length) {
+      toast(app.scope === 'all' ? 'No active alarms on any helmet' : 'No active alarm to acknowledge');
+      return;
+    }
     const t = new Date();
     let count = 0;
-    for (const e of events) {
-      if ((e.kind === 'crit' || e.kind === 'warn') && e.acked === false && (!e.helmet || e.helmet === h.id)) {
-        e.acked = true;
-        e.ackAt = t;
-        count++;
+    let transport = 'simulator';
+    for (const h of targets) {
+      const ev = evaluate(h);
+      h.acked = true;
+      for (const e of events) {
+        if ((e.kind === 'crit' || e.kind === 'warn') && e.acked === false && (!e.helmet || e.helmet === h.id)) {
+          e.acked = true;
+          e.ackAt = t;
+          count++;
+        }
       }
+      transport = dispatchCommand(h, { cmd: 'ack_alarm', level: ev.overall }, 'ack_alarm');
+      app.lastRelay = { at: now(), state: 'acked', helmet: h.id, level: ev.overall, transport: transport };
+      logEvent(h, 'info', 'Alarm acknowledged — buzzer and LED strobe silenced · ' + transport);
     }
-    const transport = dispatchCommand(h, { cmd: 'ack_alarm', level: ev.overall }, 'ack_alarm');
-    app.lastRelay = { at: now(), state: 'acked', helmet: h.id, level: ev.overall, transport: transport };
-    logEvent(h, 'info', 'Alarm acknowledged — buzzer and LED strobe silenced' +
-      (count ? ' (' + count + ' open alert' + (count === 1 ? '' : 's') + ' marked acknowledged)' : '') +
-      ' · ' + transport);
+    if (targets.length > 1) logEvent(null, 'info', 'Acknowledged ' + targets.length + ' helmets at once: ' + targets.map(x => x.id).join(', '));
     render();
-    toast('Alarm acknowledged · ' + transport);
+    toast('Alarm acknowledged on ' + (targets.length > 1 ? targets.length + ' helmets' : targets[0].id) +
+      (count ? ' · ' + count + ' open alert' + (count === 1 ? '' : 's') + ' marked acknowledged' : '') + ' · ' + transport);
   }
   function resetSos() {
-    const h = active();
-    if (!h.sos) { toast('No active SOS incident'); return; }
-    h.sos = false;
-    if (h.scenario === 'sos') h.scenario = 'normal';
-    h.acked = false;
-    const transport = dispatchCommand(h, { cmd: 'reset_sos' }, 'reset_sos');
-    logEvent(h, 'info', 'SOS incident reset by operator · ' + transport);
+    const targets = scopeTargets().filter(x => x.sos);
+    if (!targets.length) {
+      toast(app.scope === 'all' ? 'No active SOS on any helmet' : 'No active SOS incident');
+      return;
+    }
+    let transport = 'simulator';
+    for (const h of targets) {
+      h.sos = false;
+      if (h.scenario === 'sos') h.scenario = 'normal';
+      h.acked = false;
+      transport = dispatchCommand(h, { cmd: 'reset_sos' }, 'reset_sos');
+      logEvent(h, 'info', 'SOS incident reset by operator · ' + transport);
+    }
+    if (targets.length > 1) logEvent(null, 'info', 'SOS reset on all ' + targets.length + ' helmets: ' + targets.map(x => x.id).join(', '));
     updateScenarioButtons();
     render();
-    toast('SOS incident reset · ' + transport);
+    toast('SOS incident reset on ' + (targets.length > 1 ? targets.length + ' helmets' : targets[0].id) + ' · ' + transport);
   }
   function applyRefreshInterval(seconds) {
     const raw = Number(seconds);
@@ -1141,23 +1195,37 @@
     app.refreshS = s;
     if (app.live.cfg && (app.live.mode === 'http' || app.live.mode === 'thingspeak')) app.live.cfg.interval = s;
     $('refreshS').value = s;
-    const h = active();
-    const transport = dispatchCommand(h, { cmd: 'set_interval', interval_s: s }, 'set_interval ' + s + ' s');
-    logEvent(h, 'info', 'Telemetry refresh interval set to ' + s + ' s · ' + transport);
+    const r = dispatchScope({ cmd: 'set_interval', interval_s: s }, 'set_interval ' + s + ' s');
+    if (r.targets.length > 1) {
+      logEvent(null, 'info', 'Telemetry refresh interval set to ' + s + ' s on all ' + r.targets.length + ' helmets · ' + r.transport);
+    } else {
+      logEvent(r.targets[0], 'info', 'Telemetry refresh interval set to ' + s + ' s · ' + r.transport);
+    }
     render();
-    toast('Refresh interval: ' + s + ' s · ' + transport);
+    toast('Refresh interval: ' + s + ' s' + (r.targets.length > 1 ? ' (all ' + r.targets.length + ' helmets)' : '') + ' · ' + r.transport);
   }
   function sendLcdMessage() {
-    const h = active();
     const l1 = ($('lcdMsg1').value || '').trim().slice(0, 16);
     const l2 = ($('lcdMsg2').value || '').trim().slice(0, 16);
     if (!l1 && !l2) { toast('Type a short message first'); $('lcdMsg1').focus(); return; }
-    h.lcdMsg = { line1: l1, line2: l2, until: now() + 15000 };
-    app.lastLcd = { at: now(), helmet: h.id, line1: l1, line2: l2 };
-    const transport = dispatchCommand(h, { cmd: 'lcd_message', line1: l1, line2: l2 }, 'lcd_message');
-    logEvent(h, 'info', 'LCD message sent to ' + h.id + ': "' + l1 + (l2 ? ' / ' + l2 : '') + '" · ' + transport);
+    const targets = scopeTargets();
+    const until = now() + 15000;
+    const ids = [];
+    let transport = 'simulator';
+    for (const h of targets) {
+      h.lcdMsg = { line1: l1, line2: l2, until: until };
+      transport = dispatchCommand(h, { cmd: 'lcd_message', line1: l1, line2: l2 }, 'lcd_message');
+      ids.push(h.id);
+    }
+    app.lastLcd = { at: now(), helmet: ids[0], helmets: ids, line1: l1, line2: l2 };
+    const msg = '"' + l1 + (l2 ? ' / ' + l2 : '') + '"';
+    if (ids.length > 1) {
+      logEvent(null, 'info', 'LCD message broadcast to all ' + ids.length + ' helmets (' + ids.join(', ') + '): ' + msg + ' · ' + transport);
+    } else {
+      logEvent(targets[0], 'info', 'LCD message sent to ' + ids[0] + ': ' + msg + ' · ' + transport);
+    }
     render();
-    toast('LCD message sent · ' + transport);
+    toast(ids.length > 1 ? 'LCD message sent to all ' + ids.length + ' helmets · ' + transport : 'LCD message sent · ' + transport);
   }
 
   /* ---------- simulation lifecycle ---------- */
@@ -1188,6 +1256,7 @@
     app.lastCommand = null;
     app.lastRelay = null;
     app.lastLcd = null;
+    app.scope = 'single';
     $('refreshS').value = 1;
     events = [];
     logEvent(null, 'info', 'Simulation reset — all helmets back to normal');
@@ -1813,6 +1882,18 @@
     });
     $('ackBtn').addEventListener('click', acknowledgeAlarm);
     $('sosResetBtn').addEventListener('click', resetSos);
+    document.querySelectorAll('input[name="scopeLcd"], input[name="scopeCmd"]').forEach(r => {
+      r.addEventListener('change', () => {
+        if (!r.checked) return;
+        app.scope = r.value === 'all' ? 'all' : 'single';
+        const h = active();
+        logEvent(h, 'info', app.scope === 'all'
+          ? 'Target set to ALL ' + helmets.length + ' helmets — messages and commands now go to every helmet'
+          : 'Target set to ' + h.id + ' only');
+        render();
+        toast(app.scope === 'all' ? 'Target: all ' + helmets.length + ' helmets' : 'Target: ' + h.id + ' only');
+      });
+    });
     $('refreshBtn').addEventListener('click', () => applyRefreshInterval($('refreshS').value));
     $('refreshS').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); applyRefreshInterval($('refreshS').value); }

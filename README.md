@@ -49,6 +49,67 @@ Double-clicking `index.html` works for the Simulator mode. Only live ESP32 trans
 (HTTP polling / WebSocket) are happier when the page is served from `http://localhost`
 (see above).
 
+## Upload to GitHub
+
+**A. Website upload (no Git knowledge needed)**
+
+1. Sign in at <https://github.com> → **New repository**.
+2. Name it e.g. `smart-helmet-control-center`, choose **Public**, and create it
+   (do **not** tick "Add a README" — you already have one).
+3. On the empty repo page click **uploading an existing file**.
+4. Drag the whole project folder contents (`index.html`, `css/`, `js/`, `docs/`,
+   `serve.py`, `bundle.py`, `README.md`) into the drop zone and click **Commit changes**.
+   Drag the `css` and `js` folders themselves so the folder structure is kept.
+5. Enable the live site: **Settings → Pages → Source: Deploy from a branch →
+   Branch: main / (root) → Save**. After ~1 minute the dashboard is at
+   `https://<your-username>.github.io/<repo-name>/`.
+
+**B. Command line (Git)**
+
+```bash
+cd path/to/project
+git init
+git add .
+git commit -m "Smart Helmet Control Center"
+git branch -M main
+git remote add origin https://github.com/<your-username>/<repo-name>.git
+git push -u origin main
+```
+
+If Git asks for a password, use a **Personal Access Token** (GitHub → Settings →
+Developer settings → Personal access tokens → Fine-grained token, scope: this repo,
+contents: read/write) or sign in with **GitHub CLI** (`gh auth login`).
+
+**Notes**
+
+- GitHub Pages serves over **HTTPS**, so the Simulator works there, but the browser will
+  block plain calls to an ESP32 at `http://192.168.x.x`. For real hardware keep opening the
+  dashboard from `python3 serve.py` (`http://localhost:8080`) — GitHub is for sharing/backup.
+- Add a `.gitignore` if you ever put Wi-Fi passwords in the sketch: keep the real
+  credentials out of `docs/smart_helmet_esp32.ino` before pushing to a public repo.
+
+## Target scope — one helmet or all helmets
+
+Every outgoing action can be aimed at **one helmet** or **broadcast to every helmet**:
+
+- **Send a message to the helmet** card → *Send to*: `HELMET-01 only` / `All 3 helmets`
+- **ESP32 command panel** → *Apply to*: `HELMET-01 only` / `All 3 helmets`
+
+With **All helmets** selected, these actions reach every helmet in one click and are logged as a
+broadcast:
+
+| Action | Effect on each helmet |
+| --- | --- |
+| LCD message (typed or quick message) | same 2-line message shown for 15 s, one `lcd_message` frame per helmet |
+| Acknowledge & silence | silences every helmet that currently has an unacknowledged alarm |
+| Reset SOS incident | clears SOS on every helmet with a latched SOS |
+| Telemetry refresh interval | sends `set_interval` to each helmet |
+| Demo scenario | applies the scenario to all helmets at once |
+
+The chip in the command panel header shows the current target (`HELMET-01` or `ALL HELMETS`).
+The selection lives in the page session only and returns to "this helmet only" after
+*Reset simulation*.
+
 ## What you get without hardware
 
 The dashboard starts in **Simulator** mode and generates realistic telemetry for two helmets.
