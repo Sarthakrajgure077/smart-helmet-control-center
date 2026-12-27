@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0B1114">
+<meta name="description" content="Smart Helmet Control Center — a control-room dashboard for the ESP32-based Smart Helmet for Miner Safety.">
+<title>Smart Helmet Control Center</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to dashboard</a>
+<div class="shell">
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true">
+          <rect width="40" height="40" rx="8" fill="#16242B" stroke="#304650"/>
+          <path d="M8.5 24.5c0-7.2 5.2-12.5 11.5-12.5s11.5 5.3 11.5 12.5v1.5h-23z" fill="#F5A524"/>
+          <rect x="6" y="26" width="28" height="4.2" rx="2.1" fill="#F5A524"/>
+          <circle cx="20" cy="18.2" r="3.4" fill="#FFF3D6"/>
+        </svg>
+        <h1 class="brand-name">Smart Helmet<small>Control Center</small></h1>
+      </div>
+
+      <label class="helmet-pick">
+        <span class="sr-only">Active helmet</span>
+        <select id="helmetSelect" aria-label="Active helmet"></select>
+      </label>
+
+      <div class="link-cluster" role="group" aria-label="Wireless link and power">
+        <div class="link-item">
+          <span class="k">Link</span>
+          <span class="v"><i class="dot ok" id="linkDot"></i><span id="linkType">ESP-NOW (sim)</span></span>
+        </div>
+        <div class="link-item range-item">
+          <span class="k">Range · 50–150 m</span>
+          <span class="range-row"><span class="rangebar" aria-hidden="true"><span id="rangeFill"></span></span><span class="v" id="rangeVal">—</span></span>
+        </div>
+        <div class="link-item">
+          <span class="k">RSSI</span>
+          <span class="v" id="rssiVal">—</span>
+        </div>
+        <div class="link-item">
+          <span class="k">TP4056 cell</span>
+          <span class="v" id="battVal">—</span>
+          <span class="battbar" aria-hidden="true"><span id="battFill"></span></span>
+        </div>
+      </div>
+
+      <div class="top-right">
+        <div class="clock" aria-label="Local time">
+          <span class="clock-time" id="clockTime">--:--:--</span>
+          <span class="clock-zone" id="clockZone">UTC</span>
+          <span class="clock-date" id="clockDate">—</span>
+        </div>
+        <button class="btn settings-btn" id="openConn" type="button" aria-haspopup="dialog">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.5M12 18.7v2.5M2.8 12h2.5M18.7 12h2.5M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M18.5 5.5l-1.8 1.8M7.3 16.7l-1.8 1.8"/>
+          </svg>
+          <span>Connection</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <section class="ribbon" id="ribbon" data-level="ok" aria-live="polite">
+    <div class="ribbon-inner">
+      <span class="ribbon-badge"><span class="beacon" aria-hidden="true"></span><span id="ribbonLevel">Normal</span></span>
+      <span class="ribbon-msg" id="ribbonMsg">Starting control center…</span>
+      <span class="ribbon-meta">
+        <span><span class="meta-k">Alarms</span><b id="alarmCount">0</b></span>
+        <span><span class="meta-k">Last packet</span><b id="packetAge">just now</b></span>
+      </span>
+    </div>
+  </section>
+
+  <main id="main">
+
+    <!-- 1. Live telemetry -->
+    <section aria-labelledby="telemetry-h">
+      <div class="section-head">
+        <h2 id="telemetry-h">Live telemetry</h2>
+        <p class="sub" id="telemetrySub">HELMET-01</p>
+        <span class="right"><span class="chip" id="sourceChip">Simulated telemetry</span></span>
+      </div>
+
+      <div class="telemetry-grid">
+
+        <article class="card" id="cardGas" data-state="ok">
+          <div class="card-head">
+            <h3>Gas <span class="sensor">MQ-series · CH₄ / CO</span></h3>
+            <span class="badge ok" id="gasBadge">Normal</span>
+          </div>
+          <div class="metric"><span id="gasVal">—</span><span class="unit">ppm</span></div>
+          <div class="scale" aria-hidden="true">
+            <span class="scale-fill" id="gasFill"></span>
+            <i class="scale-mark warn" id="gasWarnMark" title="Warning threshold"></i>
+            <i class="scale-mark crit" id="gasDangerMark" title="Danger threshold"></i>
+          </div>
+          <div class="scale-labels"><span>300</span><span>1k</span><span>3k</span><span>10k</span></div>
+          <p class="card-note" id="gasNote">—</p>
+        </article>
+
+        <article class="card" id="cardO2" data-state="ok">
+          <div class="card-head">
+            <h3>Oxygen <span class="sensor">O₂ depletion status</span></h3>
+            <span class="badge ok" id="o2Badge">Normal</span>
+          </div>
+          <div class="metric"><span id="o2Val">—</span><span class="unit">% O₂</span></div>
+          <div class="mini-meter" aria-hidden="true">
+            <span class="mini-fill" id="o2Fill"></span>
+            <i class="mini-mark" style="left:50%"></i>
+            <i class="mini-mark" style="left:75%"></i>
+          </div>
+          <div class="scale-labels"><span>15%</span><span>18%</span><span>21%</span></div>
+          <p class="card-note" id="o2Note">—</p>
+        </article>
+
+        <article class="card" id="cardClimate" data-state="ok">
+          <div class="card-head">
+            <h3>Climate <span class="sensor">DHT11 · temperature &amp; humidity</span></h3>
+            <span class="badge ok" id="climateBadge">Normal</span>
+          </div>
+          <div class="split">
+            <div>
+              <div class="split-top"><span class="split-label">Temperature</span><span class="state-word ok" id="tempState">Normal</span></div>
+              <div class="metric sm"><span id="tempVal">—</span><span class="unit">°C</span></div>
+              <div class="mini-meter" aria-hidden="true">
+                <span class="mini-fill" id="tempFill"></span>
+                <i class="mini-mark" id="tempMark" style="left:80%"></i>
+              </div>
+              <p class="mini-note" id="tempNote">Heat-stress limit 40 °C</p>
+            </div>
+            <div>
+              <div class="split-top"><span class="split-label">Humidity</span><span class="state-word ok" id="humState">Normal</span></div>
+              <div class="metric sm"><span id="humVal">—</span><span class="unit">% RH</span></div>
+              <div class="mini-meter" aria-hidden="true"><span class="mini-fill" id="humFill"></span></div>
+              <p class="mini-note" id="humNote">Range 20–90 % RH</p>
+            </div>
+          </div>
+          <p class="card-note">Heat-stress risk is flagged above 40 °C. DHT11 rated 0–50 °C, 20–90 % RH.</p>
+        </article>
+
+        <article class="card" id="cardComp" data-state="ok">
+          <div class="card-head">
+            <h3>Helmet compliance <span class="sensor">HC-SR04 front ultrasonic</span></h3>
+            <span class="badge ok" id="compBadge">Worn</span>
+          </div>
+          <div class="metric"><span id="compDist">—</span><span class="unit">cm gap</span></div>
+          <div class="scale" aria-hidden="true">
+            <span class="scale-fill" id="compFill"></span>
+            <i class="scale-mark dim" id="compMark" title="Worn threshold"></i>
+          </div>
+          <div class="scale-labels"><span>0 cm</span><span id="compLimitLabel">2 cm worn limit</span><span>10 cm</span></div>
+          <p class="card-note" id="compNote">—</p>
+        </article>
+
+        <article class="card" id="cardGps" data-state="ok">
+          <div class="card-head">
+            <h3>GPS position <span class="sensor">GY-NEO6MV2</span></h3>
+            <span class="badge ok" id="gpsBadge">3D fix</span>
+          </div>
+          <dl class="coords">
+            <div><dt>Latitude</dt><dd id="gpsLat">—</dd></div>
+            <div><dt>Longitude</dt><dd id="gpsLng">—</dd></div>
+          </dl>
+          <p class="card-note" id="gpsNote">—</p>
+        </article>
+
+        <article class="card" id="cardHw" data-state="ok">
+          <div class="card-head">
+            <h3>On-helmet hardware <span class="sensor">LCD · buzzer · strobe · SOS</span></h3>
+            <span class="badge ok" id="hwBadge">Mirror live</span>
+          </div>
+          <div class="lcd-frame" id="lcdFrame" data-level="ok">
+            <div class="lcd" role="img" aria-label="16 by 2 character LCD mirror">
+              <div class="lcd-row" id="lcd1">                </div>
+              <div class="lcd-row" id="lcd2">                </div>
+            </div>
+          </div>
+          <div class="hw-grid">
+            <div class="hw"><span class="hw-label">Piezo buzzer</span><span class="hw-val" id="buzzerVal" data-tone="muted">Silent</span></div>
+            <div class="hw"><span class="hw-label">Warning LED</span><span class="hw-val" id="strobeVal" data-tone="muted">Off</span></div>
+            <div class="hw"><span class="hw-label">SOS button</span><span class="hw-val" id="sosVal" data-tone="ok">Armed</span></div>
+          </div>
+        </article>
+
+      </div>
+    </section>
+
+    <!-- 2. Helmet screen -->
+    <section aria-labelledby="screen-h">
+      <div class="section-head">
+        <h2 id="screen-h">Helmet screen</h2>
+        <p class="sub">What the 16×2 LCD on the helmet is showing right now — alarm messages, operator notes and live readings.</p>
+        <span class="right"><span class="chip" id="screenChip">Live readings</span></span>
+      </div>
+      <div class="screen-grid">
+        <article class="card screen-card">
+          <div class="screen-top">
+            <span class="map-title">On-helmet LCD <span class="sensor">16×2 characters · 5 V · mirrored live</span></span>
+            <span class="badge ok" id="bigLcdBadge">Mirror live</span>
+          </div>
+          <div class="screen-body">
+            <div class="big-lcd-frame" id="bigLcdFrame" data-level="ok">
+              <div class="big-lcd" role="img" aria-label="Live 16 by 2 character LCD on the helmet">
+                <div class="big-lcd-row" id="bigLcd1">                </div>
+                <div class="big-lcd-row" id="bigLcd2">                </div>
+              </div>
+            </div>
+            <div class="screen-info">
+              <span id="screenMode">Showing live readings</span>
+              <span id="screenMeta">—</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="card screen-msg-card">
+          <div class="ctrl-head">
+            <h3>Send a message to the helmet</h3>
+          </div>
+          <p class="card-note">Type up to 16 characters per line or pick a quick message. It appears on the helmet LCD for 15 seconds, then live readings return.</p>
+          <div class="lcd-form">
+            <div class="field"><label for="lcdMsg1">Line 1 (16 chars)</label><input id="lcdMsg1" type="text" maxlength="16" placeholder="RETURN TO BASE" autocomplete="off" spellcheck="false"></div>
+            <div class="field"><label for="lcdMsg2">Line 2 (16 chars)</label><input id="lcdMsg2" type="text" maxlength="16" placeholder="in 10 minutes" autocomplete="off" spellcheck="false"></div>
+            <div class="cmd-row"><button class="btn primary" id="lcdSendBtn" type="button">Send to LCD</button></div>
+          </div>
+          <p class="cmd-note" id="lcdNote">Shows on the helmet's 16×2 LCD for 15 seconds, then the live readings return.</p>
+          <div class="quick-msgs" role="group" aria-label="Quick messages">
+            <span class="quick-label">Quick messages</span>
+            <div class="quick-btns">
+              <button type="button" class="btn quick" data-l1="RETURN TO BASE" data-l2="IN 10 MINUTES">Return to base</button>
+              <button type="button" class="btn quick" data-l1="EVACUATE NOW" data-l2="MOVE TO SHAFT A">Evacuate now</button>
+              <button type="button" class="btn quick" data-l1="RESCUE EN ROUTE" data-l2="STAY CALM">Rescue en route</button>
+              <button type="button" class="btn quick" data-l1="CHECK GAS SENSOR" data-l2="REPORT STATUS">Check gas sensor</button>
+            </div>
+          </div>
+          <p class="cmd-note" id="lastLcdNote">No message sent yet.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- 3. Map & rescue -->
+    <section aria-labelledby="map-h">
+      <div class="section-head">
+        <h2 id="map-h">Location &amp; rescue</h2>
+        <p class="sub">The last known position is held on the map during a signal drop.</p>
+      </div>
+
+      <div class="map-wrap">
+        <article class="card map-card">
+          <div class="map-top">
+            <span class="map-title">Survey grid <span class="sensor">schematic tunnel plan · simulated site</span></span>
+            <span class="map-legend"><i class="lg-trail"></i>Movement trail <i class="lg-worker"></i>Worker <i class="lg-last"></i>Last known</span>
+          </div>
+          <svg id="siteMap" class="map-svg" viewBox="0 0 720 450" role="img" aria-label="Schematic site survey map showing the worker's position and movement trail">
+            <defs>
+              <pattern id="grid10" width="45" height="45" patternUnits="userSpaceOnUse">
+                <path d="M45 0H0V45" fill="none" stroke="#152B33" stroke-width="1"/>
+              </pattern>
+            </defs>
+            <rect width="720" height="450" fill="#0A1216"/>
+            <rect width="720" height="450" fill="url(#grid10)"/>
+            <g aria-hidden="true">
+              <rect x="40" y="176" width="640" height="38" rx="9" fill="#0E2027" stroke="#1D3A44" stroke-width="1.2"/>
+              <rect x="252" y="58" width="34" height="302" rx="9" fill="#0E2027" stroke="#1D3A44" stroke-width="1.2"/>
+              <rect x="466" y="241" width="106" height="66" rx="9" fill="#0E2027" stroke="#1D3A44" stroke-width="1.2"/>
+              <path d="M52 195H668" fill="none" stroke="#22434F" stroke-width="1.4" stroke-dasharray="6 7"/>
+              <path d="M269 70V350" fill="none" stroke="#22434F" stroke-width="1.4" stroke-dasharray="6 7"/>
+              <path d="M478 274H560" fill="none" stroke="#22434F" stroke-width="1.4" stroke-dasharray="6 7"/>
+              <text class="tunnel-label" x="66" y="170">SHAFT ACCESS</text>
+              <text class="tunnel-label" x="86" y="201">MAIN DRIFT</text>
+              <text class="tunnel-label" x="246" y="88" text-anchor="end">CROSSCUT C</text>
+              <text class="tunnel-label" x="519" y="280" text-anchor="middle">WORKING FACE A</text>
+            </g>
+            <g id="mapLabels" aria-hidden="true"></g>
+            <polyline id="trailPath" points=""></polyline>
+            <g id="lastKnownG" style="display:none">
+              <rect x="-6" y="-6" width="12" height="12" transform="rotate(45)" fill="#FF5E52" stroke="#0A1216" stroke-width="2"/>
+              <text class="last-label" x="14" y="-12">LAST KNOWN</text>
+            </g>
+            <g id="helmetG" transform="translate(360 225)">
+              <circle id="markerRing" r="15" fill="rgba(245,165,36,.15)" stroke="rgba(245,165,36,.6)" stroke-width="1.2"/>
+              <circle id="markerCore" r="5.5" fill="#F5A524" stroke="#0A1216" stroke-width="1.5"/>
+              <text class="marker-label" id="markerLabel" x="19" y="-12">HELMET-01</text>
+            </g>
+            <g aria-hidden="true">
+              <path d="M606 434h90" stroke="#8AA0A8" stroke-width="1.6" fill="none"/>
+              <path d="M606 430v8M696 430v8M651 432v4" stroke="#8AA0A8" stroke-width="1.6" fill="none"/>
+              <text x="606" y="424">20 m</text>
+            </g>
+          </svg>
+          <div class="map-foot">
+            <span id="mapStatus">—</span>
+            <span>Grid <b id="mapGrid">—</b> · 10 m cells · schematic plan, not a survey</span>
+          </div>
+        </article>
+
+        <aside class="card rescue-card" aria-label="Worker position and rescue actions">
+          <h3 class="rescue-title">Worker position</h3>
+          <dl class="rescue-coords">
+            <div><dt>Latitude</dt><dd id="rescueLat">—</dd></div>
+            <div><dt>Longitude</dt><dd id="rescueLng">—</dd></div>
+          </dl>
+          <div class="rescue-meta">
+            <span id="rescueAcc">±2.5 m accuracy</span>
+            <span id="rescueSats">— sats</span>
+            <span id="rescueFix">3D fix</span>
+          </div>
+          <div class="rescue-actions">
+            <button class="btn primary" id="dispatchBtn" type="button">Dispatch rescue</button>
+            <button class="btn" id="copyBtn" type="button">Copy coordinates</button>
+            <a class="btn ghost" id="osmLink" href="#" target="_blank" rel="noopener noreferrer">Open in OpenStreetMap</a>
+          </div>
+          <div class="dispatch-box" id="dispatchBox" hidden></div>
+          <p class="card-note">Prototype action: a dispatch is logged here on the dashboard and the coordinates are copied. No external alert is sent.</p>
+        </aside>
+      </div>
+    </section>
+
+    <!-- 3. Charts -->
+    <section aria-labelledby="charts-h">
+      <div class="section-head">
+        <h2 id="charts-h">Trends &amp; logging</h2>
+        <p class="sub">Rolling 3-minute window · samples every 2 seconds</p>
+        <span class="right"><button class="btn sm" id="exportBtn" type="button">Export CSV</button></span>
+      </div>
+      <div class="chart-grid">
+        <article class="card chart-card">
+          <header><h3>Gas concentration <span>ppm · CH₄ / CO</span></h3><span class="chart-legend">warn / danger</span></header>
+          <div class="chart-box"><canvas id="chartGas" role="img" aria-label="Gas concentration trend chart"></canvas></div>
+          <p class="chart-summary" id="sumGas">—</p>
+        </article>
+        <article class="card chart-card">
+          <header><h3>Temperature <span>°C · DHT11</span></h3><span class="chart-legend">heat limit</span></header>
+          <div class="chart-box"><canvas id="chartTemp" role="img" aria-label="Temperature trend chart"></canvas></div>
+          <p class="chart-summary" id="sumTemp">—</p>
+        </article>
+        <article class="card chart-card">
+          <header><h3>Humidity <span>% RH · DHT11</span></h3><span class="chart-legend">high band</span></header>
+          <div class="chart-box"><canvas id="chartHum" role="img" aria-label="Humidity trend chart"></canvas></div>
+          <p class="chart-summary" id="sumHum">—</p>
+        </article>
+        <article class="card chart-card">
+          <header><h3>Helmet compliance <span>worn / removed per sample</span></h3><span class="chart-legend">removed when gap &gt; 2 cm</span></header>
+          <div class="chart-box"><canvas id="chartComp" role="img" aria-label="Helmet compliance events chart"></canvas></div>
+          <p class="chart-summary" id="sumComp">—</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- 4. Controls, commands & log -->
+    <section aria-labelledby="controls-h">
+      <div class="section-head">
+        <h2 id="controls-h">Command, controls &amp; event log</h2>
+        <p class="sub">Run a demo scenario, send commands to the helmet, and review every alert.</p>
+      </div>
+      <div class="controls-grid">
+
+        <article class="card">
+          <div class="ctrl-head">
+            <h3>Simulator &amp; thresholds</h3>
+            <button class="btn sm" id="pauseBtn" type="button">Pause simulation</button>
+          </div>
+          <h3 class="sub-h">Demo scenarios</h3>
+          <p class="card-note">Run the full control-room workflow without hardware connected. Each scenario drives the telemetry cards, LCD mirror, buzzer, LED strobe and alert log for the active helmet.</p>
+          <div class="scenario-grid" id="scenarioButtons" role="group" aria-label="Demo scenarios"></div>
+          <div class="ctrl-actions">
+            <button class="btn sm" id="resetSimBtn" type="button">Reset simulation</button>
+            <button class="btn sm" id="clearHistBtn" type="button">Clear chart data</button>
+            <label class="toggle"><input type="checkbox" id="soundToggle"><span>Alarm audio</span></label>
+            <button class="btn sm" id="testToneBtn" type="button">Test tone</button>
+          </div>
+          <hr class="rule">
+          <h3 class="sub-h">Alert thresholds</h3>
+          <form id="thresholdsForm" class="th-form" novalidate>
+            <div class="field"><label for="thGasWarn">Gas warning (ppm)</label><input id="thGasWarn" type="number" min="300" max="9999" step="50" inputmode="numeric"></div>
+            <div class="field"><label for="thGasDanger">Gas danger (ppm)</label><input id="thGasDanger" type="number" min="400" max="10000" step="50" inputmode="numeric"></div>
+            <div class="field"><label for="thTempWarn">Max temperature (°C)</label><input id="thTempWarn" type="number" min="35" max="50" step="0.5" inputmode="decimal"></div>
+            <div class="field"><label for="thDistMax">Ultrasonic wearing threshold (cm)</label><input id="thDistMax" type="number" min="0.5" max="10" step="0.1" inputmode="decimal"></div>
+            <div class="field"><label for="thBattLow">Low battery (V)</label><input id="thBattLow" type="number" min="3" max="4" step="0.05" inputmode="decimal"></div>
+            <div class="field"><label for="thO2Warn">O₂ alert (%)</label><input id="thO2Warn" type="number" min="16" max="20.5" step="0.1" inputmode="decimal"></div>
+            <div class="th-actions">
+              <button class="btn primary sm" type="submit">Save thresholds</button>
+              <button class="btn sm" type="button" id="thDefaults">Restore defaults</button>
+            </div>
+            <p class="form-error" id="thError" hidden></p>
+          </form>
+        </article>
+
+        <article class="card" id="commandPanel">
+          <div class="ctrl-head">
+            <h3>ESP32 command panel</h3>
+            <span class="chip" id="cmdTarget">HELMET-01</span>
+          </div>
+          <p class="card-note">Remote commands for the active helmet. In simulator mode they act on the built-in model; with a WebSocket source connected, each command is also sent to the ESP32 as a JSON frame.</p>
+          <div class="cmd-grid">
+            <div class="cmd-block">
+              <div class="cmd-row">
+                <button class="btn sm warn" id="ackBtn" type="button">Acknowledge &amp; silence</button>
+                <button class="btn sm danger" id="sosResetBtn" type="button">Reset SOS incident</button>
+              </div>
+              <p class="cmd-note" id="ackNote">No active alarm — buzzer and LED strobe are silent.</p>
+              <p class="cmd-note" id="cmdTransport">Command link: simulator</p>
+            </div>
+            <div class="cmd-block">
+              <h4 class="cmd-h">Threshold alarm relay</h4>
+              <label class="toggle cmd-toggle"><input type="checkbox" id="autoAlarmToggle" checked><span>Auto-sound helmet buzzer + strobe on any limit crossing</span></label>
+              <p class="cmd-note" id="relayNote">Armed — gas, O₂, heat, compliance, battery and SOS limit crossings send an alarm frame to the helmet and turn its buzzer and LED strobe on.</p>
+            </div>
+            <div class="cmd-block">
+              <h4 class="cmd-h">Telemetry refresh interval</h4>
+              <div class="cmd-inline">
+                <div class="field"><label for="refreshS">Interval (seconds)</label><input id="refreshS" type="number" min="1" max="60" step="1" value="1" inputmode="numeric"></div>
+                <button class="btn sm primary" id="refreshBtn" type="button">Send interval</button>
+              </div>
+              <p class="cmd-note" id="refreshNote">Current: every <b>1 s</b> — simulator tick and live polling.</p>
+            </div>
+          </div>
+        </article>
+
+        <article class="card log-card">
+          <div class="ctrl-head">
+            <h3>Alert &amp; event log</h3>
+            <span class="chip" id="logCount">0 events</span>
+          </div>
+          <p class="card-note">Timestamped history of gas threshold breaches, helmet removal, heat stress, manual SOS, low battery, link drops and operator actions across all helmets.</p>
+          <div class="log-filters" role="group" aria-label="Filter event log">
+            <div class="field"><label for="logSev">Severity</label>
+              <select id="logSev">
+                <option value="all">All severities</option>
+                <option value="crit">Critical</option>
+                <option value="warn">Warning</option>
+                <option value="ok">Resolved</option>
+                <option value="info">Info</option>
+              </select>
+            </div>
+            <div class="field"><label for="logHelmet">Helmet</label>
+              <select id="logHelmet"><option value="all">All helmets</option></select>
+            </div>
+            <div class="field"><label for="logAck">Acknowledgment</label>
+              <select id="logAck">
+                <option value="all">All statuses</option>
+                <option value="unacked">Unacknowledged</option>
+                <option value="acked">Acknowledged</option>
+              </select>
+            </div>
+            <div class="field"><label for="logSearch">Search</label><input id="logSearch" type="search" placeholder="Gas, SOS, heat…" autocomplete="off"></div>
+          </div>
+          <div class="log-wrap">
+            <table class="event-table" id="eventTable">
+              <thead>
+                <tr>
+                  <th scope="col">Time</th>
+                  <th scope="col">Severity</th>
+                  <th scope="col">Helmet</th>
+                  <th scope="col">Event</th>
+                  <th scope="col">Acknowledgment</th>
+                </tr>
+              </thead>
+              <tbody id="eventLog" aria-label="Alert and event log"></tbody>
+            </table>
+          </div>
+          <p class="log-empty" id="logEmpty" hidden>No events match these filters.</p>
+        </article>
+
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="site-foot">
+    <div class="site-foot-inner">
+      <p><b>Smart Helmet for Miner Safety</b> — ESP32 control-center prototype built from the team's project synopsis.</p>
+      <p>Parshva Kiran Masute, Sarthak Rajesh Rajgure, Parshvanath Dadaso Shirdhone, Abhishek Satish Patil. Guided by Dr. Abhijeet Banik, Department of Mechatronics Engineering, Sharad Institute of Technology College of Engineering, Yadrav.</p>
+    </div>
+  </footer>
+</div>
+
+<dialog id="connDialog" class="conn" aria-labelledby="conn-title">
+  <form id="connForm" novalidate>
+    <header class="conn-head">
+      <h2 id="conn-title">Connection settings</h2>
+      <button class="icon-btn" type="button" id="connClose" aria-label="Close connection settings">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>
+      </button>
+    </header>
+    <div class="conn-body">
+      <fieldset class="mode-set">
+        <legend>Telemetry source</legend>
+        <div class="mode-tabs">
+          <label class="mode-tab"><input type="radio" name="connMode" value="sim" checked><span>Simulator</span></label>
+          <label class="mode-tab"><input type="radio" name="connMode" value="http"><span>HTTP polling</span></label>
+          <label class="mode-tab"><input type="radio" name="connMode" value="ws"><span>WebSocket</span></label>
+          <label class="mode-tab"><input type="radio" name="connMode" value="mqtt"><span>MQTT</span></label>
+          <label class="mode-tab"><input type="radio" name="connMode" value="thingspeak"><span>ThingSpeak</span></label>
+        </div>
+      </fieldset>
+
+      <div class="mode-panel" data-mode="sim">
+        <p class="panel-note"><b>Built-in simulator.</b> Three helmets tick every second with gas, climate, ultrasonic, GPS, link and battery values. No network needed — this is the mode the demo opens in.</p>
+      </div>
+
+      <div class="mode-panel" data-mode="http" hidden>
+        <div class="field-row three">
+          <div class="field"><label for="httpUrl">Polling endpoint</label><input id="httpUrl" type="url" placeholder="http://192.168.4.1/telemetry" autocomplete="off" spellcheck="false"></div>
+          <div class="field"><label for="httpMethod">Method</label>
+            <select id="httpMethod"><option value="GET">GET</option><option value="POST">POST</option></select>
+          </div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label for="httpInterval">Poll interval (seconds)</label><input id="httpInterval" type="number" min="0.5" max="300" step="0.5" value="2" inputmode="decimal"></div>
+        </div>
+        <p class="panel-note">The page polls the endpoint and expects a JSON object with the telemetry (see payload below). If the page is served from another host, the ESP32 must send <b>Access-Control-Allow-Origin</b> responses.</p>
+      </div>
+
+      <div class="mode-panel" data-mode="ws" hidden>
+        <div class="field"><label for="wsUrl">WebSocket URL</label><input id="wsUrl" type="url" placeholder="ws://192.168.4.1:81/" autocomplete="off" spellcheck="false"></div>
+        <p class="panel-note">Every WebSocket text frame is parsed as one JSON telemetry object. The page reconnects every 3 seconds if the socket closes.</p>
+      </div>
+
+      <div class="mode-panel" data-mode="mqtt" hidden>
+        <div class="field-row">
+          <div class="field"><label for="mqttUrl">Broker WebSocket URL</label><input id="mqttUrl" type="url" placeholder="ws://broker.local:8083/mqtt" autocomplete="off" spellcheck="false"></div>
+          <div class="field"><label for="mqttTopic">Telemetry topic</label><input id="mqttTopic" type="text" placeholder="helmet/01/telemetry" autocomplete="off" spellcheck="false"></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label for="mqttUser">Username (optional)</label><input id="mqttUser" type="text" autocomplete="off" spellcheck="false"></div>
+          <div class="field"><label for="mqttPass">Password (optional)</label><input id="mqttPass" type="password" autocomplete="off"></div>
+        </div>
+        <p class="panel-note">MQTT 3.1.1 over WebSocket (subprotocol <b>mqtt</b>). Typical broker ports: <b>8083</b> for ws, <b>8084</b> for wss. The page subscribes with QoS 0 and parses each payload as JSON.</p>
+      </div>
+
+      <div class="mode-panel" data-mode="thingspeak" hidden>
+        <div class="field-row three">
+          <div class="field"><label for="tsChannel">Channel ID</label><input id="tsChannel" type="text" inputmode="numeric" placeholder="1234567" autocomplete="off" spellcheck="false"></div>
+          <div class="field"><label for="tsKey">Read API key</label><input id="tsKey" type="password" placeholder="optional for public channels" autocomplete="off"></div>
+        </div>
+        <div class="field-row">
+          <div class="field"><label for="tsInterval">Poll interval (seconds)</label><input id="tsInterval" type="number" min="5" max="300" step="1" value="15" inputmode="numeric"></div>
+        </div>
+        <p class="panel-note">Reads the channel's latest feed entry. Field mapping: <b>field1</b> gas ppm, <b>field2</b> temperature °C, <b>field3</b> humidity % RH, <b>field4</b> distance cm, <b>field5</b> latitude, <b>field6</b> longitude, <b>field7</b> battery V, <b>field8</b> O₂ %.</p>
+      </div>
+
+      <details class="payload">
+        <summary>Expected JSON payload &amp; command frame</summary>
+        <pre>{
+  "helmet": "HELMET-01",
+  "gas_ppm": 520,
+  "o2_pct": 20.6,
+  "temp_c": 29.4,
+  "humidity_pct": 58,
+  "distance_cm": 1.4,
+  "lat": 16.64752,
+  "lng": 74.46813,
+  "sats": 9,
+  "battery_v": 4.06,
+  "rssi": -68,
+  "sos": false,
+  "warmup_s": 0
+}</pre>
+        <p>Aliases are also accepted: gas, temperature, hum, dist_cm, battery, latitude, longitude, worn (true/false when no distance is sent), fix, warmup_s. Missing fields keep their last value.</p>
+        <p>Commands from the ESP32 command panel are sent over an open WebSocket as one JSON frame: <b>{"type":"command","helmet":"HELMET-01","cmd":"ack_alarm"}</b> — with <b>cmd</b> one of <b>sound_alarm</b> (sent automatically on a limit crossing: <b>level</b>, <b>reason</b>, <b>buzzer</b>, <b>strobe</b>), <b>clear_alarm</b> (sent when every alarm clears), <b>ack_alarm</b>, <b>reset_sos</b>, <b>set_interval</b> (<b>interval_s</b>) or <b>lcd_message</b> (<b>line1</b>, <b>line2</b>).</p>
+      </details>
+
+      <p class="conn-status" id="connStatus" role="status"></p>
+    </div>
+    <footer class="conn-foot">
+      <button class="btn" type="button" id="connTest">Test connection</button>
+      <span class="spacer"></span>
+      <button class="btn" type="button" id="connCancel">Cancel</button>
+      <button class="btn primary" type="submit">Apply</button>
+    </footer>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="js/app.js"></script>
+</body>
+</html>
